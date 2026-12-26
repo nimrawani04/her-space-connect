@@ -4,10 +4,22 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { RefreshCw, CalendarClock } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useMutation, useQueryClient, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { fetchWeeklyOpportunities } from "@/lib/careers.functions";
+import {
+  getCuratedWeeklyBatch,
+  getIsoWeekKey,
+  getNextWeeklyRefreshDate,
+  isWeeklyRefreshDue,
+  loadWeeklyRefreshState,
+  normalizeOpportunityKey,
+  saveWeeklyRefreshState,
+  type WeeklyRefreshState,
+} from "@/lib/careers-weekly";
 
 export const Route = createFileRoute("/_authenticated/careers")({
   head: () => ({ meta: [{ title: "Careers · HerSpace" }] }),
@@ -85,6 +97,62 @@ export function Careers() {
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [regionFilter, setRegionFilter] = useState<string>("all");
   const [announcement, setAnnouncement] = useState("");
+  const [weeklyState, setWeeklyState] = useState<WeeklyRefreshState | null>(() => loadWeeklyRefreshState());
+  const [isRefreshingWeekly, setIsRefreshingWeekly] = useState(false);
+
+  const performWeeklyRefresh = useCallback(async (force = false) => {
+    setIsRefreshingWeekly(true);
+    try {
+      const result = await fetchWeeklyOpportunities({ data: { force, weekKey: getIsoWeekKey() } });
+      const nextState: WeeklyRefreshState = {
+        weekKey: result.weekKey,
+        refreshedAt: result.refreshedAt,
+        nextRefreshAt: result.nextRefreshAt,
+        source: result.source,
+        items: result.items,
+      };
+      setWeeklyState(nextState);
+      saveWeeklyRefreshState(nextState);
+      await qc.invalidateQueries({ queryKey: ["opportunities"] });
+      if (force) {
+        toast.success(
+          result.insertedCount > 0
+            ? `Refreshed — ${result.insertedCount} new opportunit${result.insertedCount === 1 ? "y" : "ies"} added.`
+            : "Weekly opportunities refreshed.",
+        );
+      }
+    } catch {
+      const now = new Date();
+      const weekKey = getIsoWeekKey(now);
+      const fallbackState: WeeklyRefreshState = {
+        weekKey,
+        refreshedAt: now.toISOString(),
+        nextRefreshAt: getNextWeeklyRefreshDate(now).toISOString(),
+        source: "curated",
+        items: getCuratedWeeklyBatch(weekKey),
+      };
+      setWeeklyState(fallbackState);
+      saveWeeklyRefreshState(fallbackState);
+      if (force) {
+        toast.success("Loaded this week's curated opportunities.");
+      }
+    } finally {
+      setIsRefreshingWeekly(false);
+    }
+  }, [qc]);
+
+  // Automatically check on mount and hourly while open if a weekly refresh is due.
+  useEffect(() => {
+    if (isWeeklyRefreshDue(loadWeeklyRefreshState())) {
+      void performWeeklyRefresh(false);
+    }
+    const interval = window.setInterval(() => {
+      if (isWeeklyRefreshDue(loadWeeklyRefreshState())) {
+        void performWeeklyRefresh(false);
+      }
+    }, 60 * 60 * 1000);
+    return () => window.clearInterval(interval);
+  }, [performWeeklyRefresh]);
 
   // Load distinct types/regions for filter dropdowns (data-driven).
   const { data: facets } = useQuery({
@@ -95,8 +163,13 @@ export function Careers() {
         .select("type,region")
         .limit(1000);
       if (error) throw error;
-      const types = Array.from(new Set((data ?? []).map((r) => r.type).filter(Boolean))).sort();
-      const regions = Array.from(new Set((data ?? []).map((r) => r.region).filter(Boolean))).sort();
+      const weeklyItems = weeklyState?.items ?? [];
+      const types = Array.from(
+        new Set([...(data ?? []), ...weeklyItems].map((r) => r.type).filter(Boolean)),
+      ).sort();
+      const regions = Array.from(
+        new Set([...(data ?? []), ...weeklyItems].map((r) => r.region).filter(Boolean)),
+      ).sort();
       return { types, regions };
     },
   });
@@ -124,7 +197,28 @@ export function Careers() {
     },
     getNextPageParam: (last, all) => (last.length < PAGE_SIZE ? undefined : all.length),
   });
-  const opps = data?.pages.flat() ?? [];
+  const dbOpps = useMemo(() => data?.pages.flat() ?? [], [data]);
+  const opps = useMemo(() => {
+    const seen = new Set(dbOpps.map((o) => normalizeOpportunityKey(o.title, o.org)));
+    const term = search.trim().toLowerCase();
+    const extraWeekly = (weeklyState?.items ?? []).filter((w) => {
+      if (seen.has(normalizeOpportunityKey(w.title, w.org))) return false;
+      if (typeFilter !== "all" && w.type !== typeFilter) return false;
+      if (regionFilter !== "all" && w.region !== regionFilter) return false;
+      if (term) {
+        return w.title.toLowerCase().includes(term) || w.org.toLowerCase().includes(term);
+      }
+      return true;
+    });
+    return [...dbOpps, ...extraWeekly];
+  }, [dbOpps, weeklyState, search, typeFilter, regionFilter]);
+
+  const formattedLastRefresh = weeklyState?.refreshedAt
+    ? new Date(weeklyState.refreshedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })
+    : null;
+  const formattedNextRefresh = weeklyState?.nextRefreshAt
+    ? new Date(weeklyState.nextRefreshAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })
+    : null;
 
   // Auto-load next page when sentinel scrolls into view.
   const sentinelRef = useRef<HTMLDivElement | null>(null);
@@ -188,8 +282,31 @@ export function Careers() {
           <span className="w-2 h-2 rounded-full bg-primary" />
           <p className="text-xs uppercase tracking-[0.2em] text-primary font-semibold">Opportunity & Growth</p>
         </div>
-        <h1 className="text-2xl sm:text-3xl md:text-3xl lg:text-4xl xl:text-5xl font-serif italic text-foreground tracking-tight break-normal whitespace-normal [hyphens:none]">Careers &amp; Opportunity</h1>
-        <p className="text-muted-foreground mt-2 max-w-2xl text-sm sm:text-base leading-relaxed font-light">Internships, scholarships, fellowships, grants, and competitions shared by the community — for women, by women.</p>
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+          <div className="flex-1 min-w-0">
+            <h1 className="text-2xl sm:text-3xl md:text-3xl lg:text-4xl xl:text-5xl font-serif italic text-foreground tracking-tight break-normal whitespace-normal [hyphens:none]">Careers &amp; Opportunity</h1>
+            <p className="text-muted-foreground mt-2 max-w-2xl text-sm sm:text-base leading-relaxed font-light">Internships, scholarships, fellowships, grants, and competitions shared by the community — for women, by women.</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-secondary/60 border border-border/70 text-xs text-muted-foreground font-medium">
+              <CalendarClock className="w-3.5 h-3.5 text-primary" />
+              {formattedLastRefresh
+                ? `Auto-refreshes weekly · Updated ${formattedLastRefresh}${formattedNextRefresh ? ` · Next ${formattedNextRefresh}` : ""}`
+                : "Auto-refreshes weekly"}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="rounded-full gap-1.5 text-xs cursor-pointer"
+              disabled={isRefreshingWeekly}
+              onClick={() => void performWeeklyRefresh(true)}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingWeekly ? "animate-spin" : ""}`} />
+              {isRefreshingWeekly ? "Refreshing…" : "Refresh now"}
+            </Button>
+          </div>
+        </div>
       </header>
 
       <div className="grid md:grid-cols-3 gap-6">

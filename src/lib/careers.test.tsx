@@ -102,6 +102,17 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
+vi.mock("@/lib/careers.functions", () => ({
+  fetchWeeklyOpportunities: async () => ({
+    weekKey: "2026-W52",
+    refreshedAt: new Date().toISOString(),
+    nextRefreshAt: new Date(Date.now() + 7 * 86400000).toISOString(),
+    source: "curated",
+    items: [],
+    insertedCount: 0,
+  }),
+}));
+
 // TanStack route registration is a side effect that doesn't affect rendering.
 vi.mock("@tanstack/react-router", async () => {
   const actual = await vi.importActual<any>("@tanstack/react-router");

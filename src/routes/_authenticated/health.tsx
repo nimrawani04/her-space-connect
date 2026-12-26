@@ -241,8 +241,8 @@ function HealthHub() {
 
       {/* Tabs navigation: 1. Log, 2. Symptom Assistant, 3. Daily Wellness, 4. Cycles & Hormones, 5. Lab Test Kits, then rest */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6 scroll-mt-8" id="symptom-assistant">
-        <div className="overflow-x-auto -mx-1 px-1 pb-1 scrollbar-none">
-          <TabsList className="flex h-auto p-1.5 gap-1.5 bg-card/85 backdrop-blur-md border border-border/70 rounded-full w-max min-w-full sm:min-w-0">
+        <div className="w-full">
+          <TabsList className="flex flex-wrap items-center justify-start h-auto p-1.5 gap-1.5 bg-card/85 backdrop-blur-md border border-border/70 rounded-2xl w-full">
             {/* 1. Log */}
             <TabsTrigger
               value="period"
