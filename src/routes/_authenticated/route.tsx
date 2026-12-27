@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/sidebar";
 import {
   Activity, Users, Sparkles, GraduationCap, Briefcase,
-  ShieldCheck, HeartPulse, BookOpen, LayoutDashboard, LogOut, Palette, Baby,
+  ShieldCheck, HeartPulse, BookOpen, LayoutDashboard, LogOut, Baby,
   MessageSquareHeart,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -400,9 +400,6 @@ function AuthedShell() {
               </Link>
             </div>
             <div className="flex items-center gap-1.5 sm:gap-3.5 shrink-0">
-              <Link to="/settings/appearance" className="hidden sm:inline-flex text-xs text-muted-foreground hover:text-foreground transition-colors items-center gap-1.5 px-3 py-1.5 rounded-full hover:bg-secondary/60">
-                <Palette className="h-3.5 w-3.5 text-primary" /> Appearance
-              </Link>
               <Link to="/settings/appearance" className="flex items-center gap-2 group min-w-0 pl-1 pr-1.5 py-1 rounded-full hover:bg-secondary/40 transition-colors">
                 <span className="text-xs text-muted-foreground hidden md:inline truncate max-w-[18ch]">
                   Welcome, <span className="font-semibold text-foreground">{name}</span>
