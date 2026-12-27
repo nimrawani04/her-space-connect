@@ -21,7 +21,12 @@ import {
   Send,
   X,
   Trash2,
+  Inbox,
+  Clock,
+  CheckCircle2,
+  XCircle,
 } from "lucide-react";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
   Dialog,
   DialogContent,
@@ -48,6 +53,14 @@ import {
   Professional,
   PROFESSIONAL_CATEGORIES,
 } from "@/lib/professionals";
+import {
+  createSessionRequest,
+  deleteSessionRequest,
+  fetchMySessionRequests,
+  subscribeToSessionRequests,
+  updateSessionRequestStatus,
+  type SessionRequestsBundle,
+} from "@/lib/session-requests";
 
 export const Route = createFileRoute("/_authenticated/mentorship")({
   head: () => ({ meta: [{ title: "Mentorship & Female Professionals · HerSpace" }] }),
@@ -77,10 +90,29 @@ export function Mentorship() {
   const [selectedMentor, setSelectedMentor] = useState<Professional | null>(null);
   const [sessionMessage, setSessionMessage] = useState("");
   const [sessionSent, setSessionSent] = useState(false);
+  const [sendingRequest, setSendingRequest] = useState(false);
+
+  // Session Requests Inbox State (incoming + outgoing)
+  const [requestsBundle, setRequestsBundle] = useState<SessionRequestsBundle>({ incoming: [], outgoing: [] });
+  const [loadingRequests, setLoadingRequests] = useState(false);
+  const [requestActionId, setRequestActionId] = useState<string | null>(null);
 
   // Delete Confirmation State
   const [deletingMentor, setDeletingMentor] = useState<Professional | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  async function loadRequests(uid: string | null) {
+    if (!uid) return;
+    setLoadingRequests(true);
+    try {
+      const bundle = await fetchMySessionRequests(uid);
+      setRequestsBundle(bundle);
+    } catch (err) {
+      console.warn("Could not load session requests:", err);
+    } finally {
+      setLoadingRequests(false);
+    }
+  }
 
   async function load() {
     try {
@@ -94,10 +126,19 @@ export function Mentorship() {
   }
 
   useEffect(() => {
+    let unsubRequests: (() => void) | null = null;
+
     // 1. Initial load & get current user
     load();
     supabase.auth.getUser().then(({ data }) => {
-      if (data.user?.id) setCurrentUserId(data.user.id);
+      const uid = data.user?.id ?? null;
+      if (uid) {
+        setCurrentUserId(uid);
+        void loadRequests(uid);
+        unsubRequests = subscribeToSessionRequests(uid, () => {
+          void loadRequests(uid);
+        });
+      }
     });
 
     // 2. Real-time subscription to database changes & local events
@@ -107,6 +148,7 @@ export function Mentorship() {
 
     return () => {
       unsubscribe();
+      if (unsubRequests) unsubRequests();
     };
   }, []);
 
@@ -208,14 +250,64 @@ export function Mentorship() {
     setSessionSent(false);
   }
 
-  function sendSessionRequest() {
-    setSessionSent(true);
-    toast.success(`Session request sent to ${selectedMentor?.name}!`);
-    setTimeout(() => {
-      setSelectedMentor(null);
-      setSessionSent(false);
-    }, 1500);
+  async function sendSessionRequest() {
+    if (!selectedMentor) return;
+    if (!selectedMentor.user_id) {
+      toast.error("This listing is not connected to an active member account.");
+      return;
+    }
+    setSendingRequest(true);
+    try {
+      const res = await createSessionRequest({
+        providerId: selectedMentor.user_id,
+        listingHeadline: selectedMentor.headline,
+        message: sessionMessage,
+      });
+      setSessionSent(true);
+      toast.success(
+        res.emailed
+          ? `Request saved & email sent to ${selectedMentor.name}!`
+          : `Request saved and sent to ${selectedMentor.name}'s inbox!`,
+      );
+      if (currentUserId) void loadRequests(currentUserId);
+      setTimeout(() => {
+        setSelectedMentor(null);
+        setSessionSent(false);
+      }, 1500);
+    } catch (err: any) {
+      toast.error(err?.message || "Could not send session request.");
+    } finally {
+      setSendingRequest(false);
+    }
   }
+
+  async function handleUpdateRequestStatus(requestId: string, status: "accepted" | "declined") {
+    setRequestActionId(requestId);
+    try {
+      await updateSessionRequestStatus(requestId, status);
+      toast.success(status === "accepted" ? "Request accepted!" : "Request declined.");
+      if (currentUserId) void loadRequests(currentUserId);
+    } catch (err: any) {
+      toast.error(err?.message || "Could not update request.");
+    } finally {
+      setRequestActionId(null);
+    }
+  }
+
+  async function handleDeleteRequest(requestId: string) {
+    setRequestActionId(requestId);
+    try {
+      await deleteSessionRequest(requestId);
+      toast.success("Request deleted.");
+      if (currentUserId) void loadRequests(currentUserId);
+    } catch (err: any) {
+      toast.error(err?.message || "Could not delete request.");
+    } finally {
+      setRequestActionId(null);
+    }
+  }
+
+  const pendingIncomingCount = requestsBundle.incoming.filter((r) => r.status === "pending").length;
 
   return (
     <div className="max-w-6xl mx-auto space-y-8 animate-fade-in">
@@ -238,6 +330,15 @@ export function Mentorship() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground font-medium pb-1">
+            {pendingIncomingCount > 0 && (
+              <a
+                href="#session-requests"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-primary-foreground font-semibold shadow-xs"
+              >
+                <Inbox className="w-3.5 h-3.5" />
+                {pendingIncomingCount} pending request{pendingIncomingCount === 1 ? "" : "s"}
+              </a>
+            )}
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-secondary/80 border border-border/70">
               <ShieldCheck className="w-3.5 h-3.5 text-primary" /> Private Sanctuary
             </span>
@@ -247,6 +348,169 @@ export function Mentorship() {
           </div>
         </div>
       </header>
+
+      {/* Session Requests Inbox (Incoming & Sent) */}
+      <Card id="session-requests" className="rounded-3xl bg-card border border-border/80 shadow-xs scroll-mt-20">
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                <Inbox className="w-4 h-4" />
+              </div>
+              <div>
+                <CardTitle className="font-serif italic text-xl">Session Requests</CardTitle>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Manage incoming requests for your services and any requests you&apos;ve sent.
+                </p>
+              </div>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <Tabs defaultValue={pendingIncomingCount > 0 ? "incoming" : "outgoing"} className="space-y-4">
+            <TabsList className="rounded-full bg-secondary/60 p-1 h-auto">
+              <TabsTrigger value="incoming" className="rounded-full text-xs gap-1.5 cursor-pointer">
+                Received
+                {requestsBundle.incoming.length > 0 && (
+                  <Badge variant={pendingIncomingCount > 0 ? "default" : "secondary"} className="rounded-full px-1.5 py-0 text-[10px]">
+                    {pendingIncomingCount > 0 ? pendingIncomingCount : requestsBundle.incoming.length}
+                  </Badge>
+                )}
+              </TabsTrigger>
+              <TabsTrigger value="outgoing" className="rounded-full text-xs gap-1.5 cursor-pointer">
+                Sent by me
+                {requestsBundle.outgoing.length > 0 && (
+                  <Badge variant="secondary" className="rounded-full px-1.5 py-0 text-[10px]">
+                    {requestsBundle.outgoing.length}
+                  </Badge>
+                )}
+              </TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="incoming" className="space-y-3 mt-0">
+              {loadingRequests ? (
+                <p className="text-xs text-muted-foreground py-4">Loading requests…</p>
+              ) : requestsBundle.incoming.length === 0 ? (
+                <p className="text-xs text-muted-foreground py-4">
+                  No incoming requests yet. When someone requests your listed service or session, it will appear right here.
+                </p>
+              ) : (
+                requestsBundle.incoming.map((req) => (
+                  <div key={req.id} className="rounded-2xl border border-border/80 bg-secondary/20 p-4 space-y-2.5">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-semibold text-foreground">{req.other_name}</p>
+                        <p className="text-xs text-muted-foreground">
+                          Requested: <span className="text-foreground/90 font-medium">{req.listing_headline || "Session"}</span>
+                          {" · "}
+                          {new Date(req.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                        </p>
+                      </div>
+                      <Badge
+                        variant="outline"
+                        className={`rounded-full text-[11px] capitalize ${
+                          req.status === "accepted"
+                            ? "border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
+                            : req.status === "declined"
+                              ? "border-destructive/40 text-destructive"
+                              : "border-primary/40 text-primary"
+                        }`}
+                      >
+                        {req.status === "pending" && <Clock className="w-3 h-3 mr-1" />}
+                        {req.status === "accepted" && <CheckCircle2 className="w-3 h-3 mr-1" />}
+                        {req.status === "declined" && <XCircle className="w-3 h-3 mr-1" />}
+                        {req.status}
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-foreground/90 leading-relaxed whitespace-pre-wrap">{req.message}</p>
+                    <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                      {req.status === "pending" && (
+                        <>
+                          <Button
+                            size="sm"
+                            disabled={requestActionId === req.id}
+                            onClick={() => handleUpdateRequestStatus(req.id, "accepted")}
+                            className="rounded-full text-xs h-8 cursor-pointer"
+                          >
+                            <Check className="w-3 h-3 mr-1" /> Accept
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={requestActionId === req.id}
+                            onClick={() => handleUpdateRequestStatus(req.id, "declined")}
+                            className="rounded-full text-xs h-8 cursor-pointer"
+                          >
+                            Decline
+                          </Button>
+                        </>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={requestActionId === req.id}
+                        onClick={() => handleDeleteRequest(req.id)}
+                        className="rounded-full text-xs h-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3 mr-1" /> Delete
+                      </Button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </TabsContent>
+
+            <TabsContent value="outgoing" className="space-y-3 mt-0">
+              {loadingRequests ? (
+                <p className="text-xs text-muted-foreground py-4">Loading requests…</p>
+              ) : requestsBundle.outgoing.length === 0 ? (
+                <p className="text-xs text-muted-foreground py-4">
+                  You haven&apos;t requested any sessions yet. Click <strong>Request session</strong> on any listing below to get started.
+                </p>
+              ) : (
+                requestsBundle.outgoing.map((req) => (
+                  <div key={req.id} className="rounded-2xl border border-border/80 bg-secondary/20 p-4 space-y-2.5">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-semibold text-foreground">{req.other_name}</p>
+                        <p className="text-xs text-muted-foreground">
+                          For: <span className="text-foreground/90 font-medium">{req.listing_headline || "Session"}</span>
+                          {" · "}
+                          {new Date(req.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                        </p>
+                      </div>
+                      <Badge
+                        variant="outline"
+                        className={`rounded-full text-[11px] capitalize ${
+                          req.status === "accepted"
+                            ? "border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
+                            : req.status === "declined"
+                              ? "border-destructive/40 text-destructive"
+                              : "border-primary/40 text-primary"
+                        }`}
+                      >
+                        {req.status}
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-foreground/90 leading-relaxed whitespace-pre-wrap">{req.message}</p>
+                    <div className="flex justify-end pt-1">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={requestActionId === req.id}
+                        onClick={() => handleDeleteRequest(req.id)}
+                        className="rounded-full text-xs h-8 text-destructive border-destructive/30 hover:bg-destructive hover:text-destructive-foreground cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3 mr-1" /> Delete request
+                      </Button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </TabsContent>
+          </Tabs>
+        </CardContent>
+      </Card>
 
       {/* Main Grid: "List Me" Form + Directory List */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-8 items-start">
@@ -651,9 +915,10 @@ export function Mentorship() {
                 </Button>
                 <Button
                   onClick={sendSessionRequest}
-                  className="rounded-full text-xs bg-primary text-primary-foreground gap-1.5"
+                  disabled={sendingRequest || !sessionMessage.trim()}
+                  className="rounded-full text-xs bg-primary text-primary-foreground gap-1.5 cursor-pointer"
                 >
-                  <Send className="w-3.5 h-3.5" /> Send Request
+                  <Send className="w-3.5 h-3.5" /> {sendingRequest ? "Sending…" : "Send Request"}
                 </Button>
               </div>
             </div>
