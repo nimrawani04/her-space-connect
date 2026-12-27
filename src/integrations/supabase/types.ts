@@ -1203,6 +1203,55 @@ export type Database = {
         }
         Relationships: []
       }
+      session_requests: {
+        Row: {
+          created_at: string
+          id: string
+          listing_headline: string
+          message: string
+          provider_id: string
+          requester_id: string
+          status: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          listing_headline?: string
+          message?: string
+          provider_id: string
+          requester_id: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          listing_headline?: string
+          message?: string
+          provider_id?: string
+          requester_id?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "session_requests_provider_id_fkey"
+            columns: ["provider_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "session_requests_requester_id_fkey"
+            columns: ["requester_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       travel_connections: {
         Row: {
           contact_handle: string | null
