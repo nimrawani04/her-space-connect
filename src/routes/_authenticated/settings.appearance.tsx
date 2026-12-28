@@ -11,11 +11,7 @@ import { Sun, Moon, Monitor, RotateCcw, Upload, Trash2, Sparkles, Inbox } from "
 import { toast } from "sonner";
 import { useTheme, ACCENT_PRESETS, type Background } from "@/components/theme-provider";
 import { getAvatarSignedUrl, initials } from "@/lib/avatar";
-import {
-  deleteSessionRequest,
-  fetchMySessionRequests,
-  type SessionRequestsBundle,
-} from "@/lib/session-requests";
+import { SessionRequests } from "@/components/SessionRequests";
 
 export const Route = createFileRoute("/_authenticated/settings/appearance")({
   head: () => ({ meta: [{ title: "Theme & Appearance · HerSpace" }] }),
@@ -37,8 +33,6 @@ function AppearancePage() {
   const [avatarPath, setAvatarPath] = useState<string | null>(null);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [requestsBundle, setRequestsBundle] = useState<SessionRequestsBundle>({ incoming: [], outgoing: [] });
-  const [deletingReqId, setDeletingReqId] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -46,16 +40,8 @@ function AppearancePage() {
     (async () => {
       const { data: u } = await supabase.auth.getUser();
       if (!u.user) return;
-      const [{ data }, reqs] = await Promise.all([
-        supabase
-          .from("profiles")
-          .select("display_name, avatar_url")
-          .eq("id", u.user.id)
-          .maybeSingle(),
-        fetchMySessionRequests(u.user.id).catch(() => ({ incoming: [], outgoing: [] })),
-      ]);
+      const { data } = await supabase.from("profiles").select("display_name, avatar_url").eq("id", u.user.id).maybeSingle();
       if (cancelled) return;
-      setRequestsBundle(reqs);
       if (!data) return;
       setDisplayName(data.display_name ?? "");
       setAvatarPath(data.avatar_url ?? null);
@@ -63,22 +49,6 @@ function AppearancePage() {
     })();
     return () => { cancelled = true; };
   }, []);
-
-  async function handleDeleteRequest(id: string) {
-    setDeletingReqId(id);
-    try {
-      await deleteSessionRequest(id);
-      setRequestsBundle((prev) => ({
-        incoming: prev.incoming.filter((r) => r.id !== id),
-        outgoing: prev.outgoing.filter((r) => r.id !== id),
-      }));
-      toast.success("Request deleted.");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not delete request.");
-    } finally {
-      setDeletingReqId(null);
-    }
-  }
 
   async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -340,87 +310,7 @@ function AppearancePage() {
         </Card>
       </div>
 
-      {/* Session Requests Summary on Profile */}
-      <Card className="rounded-3xl bg-card/90 border border-border/80 shadow-xs">
-        <CardHeader className="pb-3 flex flex-row items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-full bg-primary/10 text-primary flex items-center justify-center shrink-0">
-              <Inbox className="w-4 h-4" />
-            </div>
-            <div>
-              <CardTitle className="font-serif italic text-xl">Your Session Requests</CardTitle>
-              <p className="text-xs text-muted-foreground">
-                {requestsBundle.incoming.length} received · {requestsBundle.outgoing.length} sent
-              </p>
-            </div>
-          </div>
-          <Button asChild size="sm" variant="outline" className="rounded-full text-xs">
-            <Link to="/mentorship">Manage in Mentorship</Link>
-          </Button>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {requestsBundle.incoming.length === 0 && requestsBundle.outgoing.length === 0 ? (
-            <p className="text-xs text-muted-foreground">
-              No session requests yet. Incoming and sent mentorship/service requests will appear here.
-            </p>
-          ) : (
-            <div className="grid md:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Received</p>
-                {requestsBundle.incoming.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">None received yet.</p>
-                ) : (
-                  requestsBundle.incoming.slice(0, 5).map((r) => (
-                    <div key={r.id} className="rounded-2xl border border-border/70 bg-secondary/20 p-3 flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-foreground truncate">{r.other_name}</p>
-                        <p className="text-[11px] text-muted-foreground truncate">{r.listing_headline}</p>
-                        <Badge variant="outline" className="mt-1 rounded-full text-[10px] capitalize">{r.status}</Badge>
-                      </div>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        disabled={deletingReqId === r.id}
-                        onClick={() => handleDeleteRequest(r.id)}
-                        className="h-7 w-7 rounded-full text-muted-foreground hover:text-destructive hover:bg-destructive/10 shrink-0 cursor-pointer"
-                        aria-label="Delete received request"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </Button>
-                    </div>
-                  ))
-                )}
-              </div>
-              <div className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Sent by me</p>
-                {requestsBundle.outgoing.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">None sent yet.</p>
-                ) : (
-                  requestsBundle.outgoing.slice(0, 5).map((r) => (
-                    <div key={r.id} className="rounded-2xl border border-border/70 bg-secondary/20 p-3 flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-foreground truncate">{r.other_name}</p>
-                        <p className="text-[11px] text-muted-foreground truncate">{r.listing_headline}</p>
-                        <Badge variant="outline" className="mt-1 rounded-full text-[10px] capitalize">{r.status}</Badge>
-                      </div>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        disabled={deletingReqId === r.id}
-                        onClick={() => handleDeleteRequest(r.id)}
-                        className="h-7 w-7 rounded-full text-muted-foreground hover:text-destructive hover:bg-destructive/10 shrink-0 cursor-pointer"
-                        aria-label="Delete sent request"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </Button>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      <SessionRequests />
     </div>
   );
 }

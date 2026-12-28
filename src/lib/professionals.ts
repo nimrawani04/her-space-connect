@@ -2,6 +2,7 @@ import { supabase } from "@/integrations/supabase/client";
 
 export type Professional = {
   id: string;
+  listing_kind?: "mentor" | "service";
   user_id?: string;
   name: string;
   headline: string;
@@ -111,57 +112,12 @@ export function categorizeProfessional(headline: string, expertise: string[] = [
   return "Tech & AI";
 }
 
-const LOCAL_STORAGE_KEY = "herspace_user_mentors";
-const MY_LISTING_IDS_KEY = "herspace_my_mentor_ids";
-
-function getLocalMentors(): Professional[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveLocalMentors(list: Professional[]) {
-  if (typeof window === "undefined") return;
-  try {
-    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(list));
-    window.dispatchEvent(new Event("herspace_mentors_changed"));
-  } catch {}
-}
-
-export function getMyListingIds(): string[] {
-  if (typeof window === "undefined") return [];
-  try {
-    return JSON.parse(localStorage.getItem(MY_LISTING_IDS_KEY) || "[]");
-  } catch {
-    return [];
-  }
-}
-
-function addMyListingId(id: string) {
-  if (typeof window === "undefined") return;
-  try {
-    const current = getMyListingIds();
-    if (!current.includes(id)) {
-      localStorage.setItem(MY_LISTING_IDS_KEY, JSON.stringify([...current, id]));
-    }
-  } catch {}
-}
-
 export function isMyProfessional(pro: Professional, currentUserId: string | null): boolean {
-  if (currentUserId && pro.user_id === currentUserId) return true;
-  const myIds = getMyListingIds();
-  if (myIds.includes(pro.id)) return true;
-  if (pro.user_id && myIds.includes(pro.user_id)) return true;
-  return false;
+  return Boolean(currentUserId && pro.user_id === currentUserId);
 }
 
 export async function fetchAllProfessionals(): Promise<Professional[]> {
   const result: Professional[] = [];
-  const seenUserIds = new Set<string>();
   const seenIds = new Set<string>();
 
   // 1. Fetch from Supabase mentors table (real-time data)
@@ -199,6 +155,7 @@ export async function fetchAllProfessionals(): Promise<Professional[]> {
 
         result.push({
           id: m.id,
+          listing_kind: "mentor",
           user_id: m.user_id,
           name,
           headline: m.headline,
@@ -212,7 +169,6 @@ export async function fetchAllProfessionals(): Promise<Professional[]> {
           created_at: m.created_at,
         });
         seenIds.add(m.id);
-        if (m.user_id) seenUserIds.add(m.user_id);
       }
     }
   } catch (err) {
@@ -229,7 +185,6 @@ export async function fetchAllProfessionals(): Promise<Professional[]> {
 
     if (!sErr && svcData) {
       for (const s of svcData as any[]) {
-        if (s.user_id && seenUserIds.has(s.user_id)) continue;
         if (seenIds.has(s.id)) continue;
 
         const numericRate = s.price ? parseInt(s.price.replace(/[^\d]/g, ""), 10) : null;
@@ -241,6 +196,7 @@ export async function fetchAllProfessionals(): Promise<Professional[]> {
 
         result.push({
           id: s.id,
+          listing_kind: "service",
           user_id: s.user_id,
           name: s.provider_name || "Sister Craft",
           headline: s.craft,
@@ -252,22 +208,10 @@ export async function fetchAllProfessionals(): Promise<Professional[]> {
           created_at: s.created_at,
         });
         seenIds.add(s.id);
-        if (s.user_id) seenUserIds.add(s.user_id);
       }
     }
   } catch {}
 
-  // 3. Merge locally created mentors (for offline or instantaneous display)
-  const local = getLocalMentors();
-  for (const l of local) {
-    if (!seenIds.has(l.id) && (!l.user_id || !seenUserIds.has(l.user_id))) {
-      result.unshift(l);
-      seenIds.add(l.id);
-      if (l.user_id) seenUserIds.add(l.user_id);
-    }
-  }
-
-  // NOTE: Zero hardcoded seed data. Only real, user-created or database records!
   return result;
 }
 
@@ -279,118 +223,27 @@ export async function saveMentorProfile(input: {
   location: string;
   bio: string;
 }): Promise<Professional> {
-  const { data: u } = await supabase.auth.getUser();
-  const userId = u.user?.id || `demo-user-${Date.now()}`;
-  const expertiseList = input.expertise
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-  const rateNum = input.hourly_rate.trim()
-    ? Number(input.hourly_rate.replace(/[^\d]/g, ""))
-    : null;
-  const loc = input.location.trim() || "Remote";
-  const cat = categorizeProfessional(input.headline, expertiseList);
-
-  const newProf: Professional = {
-    id: `mentor-${Date.now()}`,
-    user_id: userId,
-    name: input.name.trim(),
-    headline: input.headline.trim(),
-    bio: input.bio.trim() || null,
-    expertise: expertiseList,
-    hourly_rate: rateNum,
-    location: loc,
-    is_verified: true,
-    category: cat,
-    created_at: new Date().toISOString(),
-  };
-
-  // If authenticated user is present in Supabase, update database tables
-  if (u.user) {
-    try {
-      // 1. Update profiles table with display name and location (city)
-      await supabase.from("profiles").upsert(
-        {
-          id: u.user.id,
-          display_name: input.name.trim(),
-          city: loc,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "id" }
-      );
-    } catch {}
-
-    try {
-      // 2. Upsert mentors table
-      const { data: insertedMentor } = await supabase
-        .from("mentors")
-        .upsert(
-          {
-            user_id: u.user.id,
-            headline: input.headline.trim(),
-            bio: input.bio.trim() || null,
-            expertise: expertiseList,
-            hourly_rate: rateNum,
-            is_available: true,
-          },
-          { onConflict: "user_id" }
-        )
-        .select()
-        .single();
-
-      if (insertedMentor?.id) {
-        newProf.id = insertedMentor.id;
-      }
-    } catch {}
-
-    try {
-      // 3. Upsert service_listings table to keep marketplace data unified
-      await supabase.from("service_listings").insert({
-        user_id: u.user.id,
-        provider_name: input.name.trim(),
-        craft: input.headline.trim(),
-        price: rateNum ? `$${rateNum}/hr` : "Free intro",
-        tags: [...expertiseList, loc],
-      });
-    } catch {}
-  }
-
-  // Record ownership ID so the user can delete it
-  addMyListingId(newProf.id);
-  if (newProf.user_id) addMyListingId(newProf.user_id);
-
-  // Save to local storage for immediate visibility and persistence
-  const current = getLocalMentors();
-  saveLocalMentors([newProf, ...current.filter((c) => c.id !== newProf.id)]);
-
-  return newProf;
+  const { data: u, error: authError } = await supabase.auth.getUser();
+  if (authError || !u.user) throw new Error("Sign in to publish a listing. Demo listings are not shared.");
+  const expertiseList = input.expertise.split(",").map(s => s.trim()).filter(Boolean);
+  const digits = input.hourly_rate.replace(/[^\d.]/g, "");
+  const rateNum = digits ? Math.round(Number(digits)) : null;
+  const { error: profileError } = await supabase.from("profiles").upsert({ id: u.user.id, display_name: input.name.trim(), city: input.location.trim() });
+  if (profileError) throw profileError;
+  const { data, error } = await supabase.from("mentors").upsert({ user_id: u.user.id, headline: input.headline.trim(), bio: input.bio.trim() || null, expertise: expertiseList, hourly_rate: rateNum, is_available: true }, { onConflict: "user_id" }).select().single();
+  if (error) throw error;
+  window.dispatchEvent(new Event("herspace_mentors_changed"));
+  return { id: data.id, listing_kind: "mentor", user_id: u.user.id, name: input.name.trim(), headline: data.headline, bio: data.bio, expertise: data.expertise, hourly_rate: data.hourly_rate, location: input.location.trim(), category: categorizeProfessional(data.headline, data.expertise) };
 }
 
-export async function deleteMentorProfile(
-  id: string,
-  userId?: string
-): Promise<void> {
-  // 1. Delete from Supabase if authenticated
-  try {
-    if (userId) {
-      await supabase.from("mentors").delete().eq("user_id", userId);
-      await supabase.from("service_listings").delete().eq("user_id", userId);
-    }
-    await supabase.from("mentors").delete().eq("id", id);
-    await supabase.from("service_listings").delete().eq("id", id);
-  } catch (err) {
-    console.warn("Error deleting remote mentor:", err);
+export async function deleteMentorProfile(id: string, _userId?: string): Promise<void> {
+  const { data: u } = await supabase.auth.getUser();
+  if (!u.user) throw new Error("Sign in required.");
+  for (const table of ["mentors", "service_listings"] as const) {
+    const { error } = await supabase.from(table).delete().eq("id", id).eq("user_id", u.user.id);
+    if (error) throw error;
   }
-
-  // 2. Delete from local storage
-  const current = getLocalMentors();
-  const updated = current.filter((c) => c.id !== id && (!userId || c.user_id !== userId));
-  saveLocalMentors(updated);
-
-  // 3. Notify all listeners
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new Event("herspace_mentors_changed"));
-  }
+  window.dispatchEvent(new Event("herspace_mentors_changed"));
 }
 
 export function subscribeToProfessionals(onChange: () => void) {

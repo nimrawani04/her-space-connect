@@ -30,6 +30,7 @@ import { useTheme } from "@/components/theme-provider";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { getAvatarSignedUrl, initials } from "@/lib/avatar";
 import { authLog, performSignOut, resolveGuardUser } from "@/lib/auth-redirect";
+import { RequestNotification } from "@/components/SessionRequests";
 import { HerSpaceLogo } from "@/components/brand/HerSpaceLogo";
 
 export const Route = createFileRoute("/_authenticated")({
@@ -409,6 +410,7 @@ function AuthedShell() {
                   <AvatarFallback className="bg-primary/10 text-primary text-xs font-medium">{initials(name)}</AvatarFallback>
                 </Avatar>
               </Link>
+              <RequestNotification />
               <ThemeSwitcher />
             </div>
           </header>

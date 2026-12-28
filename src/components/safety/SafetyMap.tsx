@@ -505,7 +505,7 @@ export default function SafetyMap() {
     // Fit map bounds to encompass the selected route
     if (selectedPolyline) {
       try {
-        const bounds = selectedPolyline.getBounds();
+        const bounds = (selectedPolyline as import("leaflet").Polyline).getBounds();
         if (bounds.isValid()) {
           map.fitBounds(bounds, { padding: [45, 45], maxZoom: 16 });
         }

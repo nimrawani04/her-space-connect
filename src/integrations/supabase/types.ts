@@ -1208,6 +1208,8 @@ export type Database = {
           created_at: string
           id: string
           listing_headline: string
+          listing_id: string | null
+          listing_kind: string
           message: string
           provider_id: string
           requester_id: string
@@ -1219,6 +1221,8 @@ export type Database = {
           created_at?: string
           id?: string
           listing_headline?: string
+          listing_id?: string | null
+          listing_kind?: string
           message?: string
           provider_id: string
           requester_id: string
@@ -1229,6 +1233,8 @@ export type Database = {
           created_at?: string
           id?: string
           listing_headline?: string
+          listing_id?: string | null
+          listing_kind?: string
           message?: string
           provider_id?: string
           requester_id?: string
