@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { generateText } from "ai";
 import { getAiModelConfig } from "./ai-gateway.server";
 import {
@@ -125,6 +126,7 @@ You read a private entry and respond with: a brief warm reflection that mirrors 
 Never diagnose. Never minimize. Never lecture. Be human, brief, and respectful of agency.`;
 
 export const analyzeJournal = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => journalInput.parse(d))
   .handler(async ({ data }) => {
     return await generateJson({

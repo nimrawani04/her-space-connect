@@ -29,6 +29,13 @@
       "when": 1798434864715,
       "tag": "0003_validate_session_request_listing",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798603965620,
+      "tag": "0004_restrict_member_data_access",
+      "breakpoints": true
     }
   ]
 }

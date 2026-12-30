@@ -25,7 +25,7 @@ function Dashboard() {
             const { data: p } = await supabase.from("profiles").select("display_name").eq("id", u.user.id).maybeSingle();
             setName(p?.display_name ?? u.user.email?.split("@")[0] ?? "Sister");
           }
-          const { count } = await supabase.from("community_posts").select("id", { count: "exact", head: true });
+          const { data: count } = await supabase.rpc("get_community_post_count");
           setPostCount(count ?? 0);
           return;
         } catch {}

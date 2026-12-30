@@ -657,19 +657,14 @@ function Experience() {
     enabled: userId !== undefined,
     queryFn: async ({ pageParam }) => {
       const from = pageParam * PAGE_SIZE;
-      const to = from + PAGE_SIZE - 1;
-      const { data, error } = await supabase
-        .from("journeys")
-        .select("id,title,tags,journey_members(user_id)")
-        .order("created_at", { ascending: false })
-        .range(from, to);
+      const { data, error } = await supabase.rpc("get_circles", { _offset: from, _limit: PAGE_SIZE });
       if (error) throw error;
-      return (data ?? []).map((j: any) => ({
+      return (data ?? []).map((j) => ({
         id: j.id,
         title: j.title,
-        tags: j.tags as string[],
-        count: j.journey_members?.length ?? 0,
-        joined: !!j.journey_members?.some((m: any) => m.user_id === userId),
+        tags: j.tags,
+        count: j.member_count,
+        joined: j.joined,
       }));
     },
     getNextPageParam: (last, all) => (last.length < PAGE_SIZE ? undefined : all.length),

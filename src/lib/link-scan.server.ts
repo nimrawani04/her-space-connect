@@ -1,6 +1,8 @@
 /**
  * Heuristic safe-link analysis for URLs shared in circle chat.
- * Server-only: resolves redirects and inspects the final destination.
+ * Server-only. The address a member submits is judged from its text and never
+ * fetched: only the link shorteners listed below are contacted, to read where
+ * a short link points.
  */
 
 export type LinkVerdict = "safe" | "unknown" | "unsafe";
@@ -99,6 +101,37 @@ function staticChecks(u: URL) {
   return { reasons, unsafe, suspicious, host };
 }
 
+const MAX_HOPS = 5;
+
+/** Follows short links by hand; stops before contacting any host that is not a listed shortener. */
+async function expandShortLink(start: URL): Promise<{ url: string; resolved: boolean }> {
+  let current = start;
+  for (let hop = 0; SHORTENERS.includes(current.hostname.toLowerCase()); hop++) {
+    if (hop >= MAX_HOPS || current.port || current.username || current.password) {
+      return { url: current.href, resolved: false };
+    }
+    try {
+      const target = new URL(current.pathname + current.search, `https://${current.hostname}`);
+      const res = await fetch(target.href, {
+        method: "HEAD",
+        redirect: "manual",
+        headers: { "user-agent": "HerSpace-LinkScanner/1.0" },
+        signal: AbortSignal.timeout(4000),
+      });
+      const location = res.headers.get("location");
+      if (!location) return { url: current.href, resolved: false };
+      const next = new URL(location, target);
+      if (next.protocol !== "http:" && next.protocol !== "https:") {
+        return { url: current.href, resolved: false };
+      }
+      current = next;
+    } catch {
+      return { url: current.href, resolved: false };
+    }
+  }
+  return { url: current.href, resolved: true };
+}
+
 export async function scanUrl(raw: string): Promise<LinkScanResult> {
   let u: URL;
   try {
@@ -110,32 +143,11 @@ export async function scanUrl(raw: string): Promise<LinkScanResult> {
     return { verdict: "unsafe", finalUrl: raw, host: u.hostname, reasons: ["Only http and https links can be opened."], redirected: false };
   }
 
-  let finalUrl = u.href;
-  let redirected = false;
+  const { url: finalUrl, resolved } = await expandShortLink(u);
+  const redirected = new URL(finalUrl).host !== u.host;
   const reasons: string[] = [];
-  let reachable = false;
-
-  try {
-    const res = await fetch(u.href, {
-      method: "GET",
-      redirect: "follow",
-      headers: { "user-agent": "HerSpace-LinkScanner/1.0", accept: "text/html,*/*;q=0.8" },
-      signal: AbortSignal.timeout(6000),
-    });
-    reachable = true;
-    finalUrl = res.url || u.href;
-    redirected = new URL(finalUrl).host !== u.host;
-    if (redirected) reasons.push(`Redirects to a different site: ${new URL(finalUrl).host}`);
-    if (res.status >= 400) reasons.push(`The site responded with an error (${res.status}).`);
-    const disp = res.headers.get("content-disposition") ?? "";
-    const ctype = (res.headers.get("content-type") ?? "").toLowerCase();
-    if (/attachment/i.test(disp) || /application\/(x-msdownload|octet-stream|vnd\.microsoft\.portable-executable)/.test(ctype)) {
-      reasons.push("Starts a file download instead of opening a page.");
-      return { verdict: "unsafe", finalUrl, host: new URL(finalUrl).hostname, reasons, redirected };
-    }
-  } catch {
-    reasons.push("We could not reach this site to check it.");
-  }
+  if (redirected) reasons.push(`Redirects to a different site: ${new URL(finalUrl).host}`);
+  if (!resolved) reasons.push("We could not find out where this short link leads.");
 
   const first = staticChecks(u);
   const last = staticChecks(new URL(finalUrl));
@@ -149,15 +161,6 @@ export async function scanUrl(raw: string): Promise<LinkScanResult> {
   const trusted = TRUSTED_HOSTS.some((t) => host === t || host.endsWith(`.${t}`));
   if (trusted && !first.suspicious && !last.suspicious && !redirected) {
     return { verdict: "safe", finalUrl, host, reasons: ["Well-known, widely trusted website."], redirected };
-  }
-  if (reachable && !first.suspicious && !last.suspicious && !redirected && new URL(finalUrl).protocol === "https:") {
-    return {
-      verdict: "safe",
-      finalUrl,
-      host,
-      reasons: all.length ? all : ["Secure connection, no risk signals found."],
-      redirected,
-    };
   }
   return {
     verdict: "unknown",

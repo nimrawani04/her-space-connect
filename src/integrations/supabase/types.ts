@@ -1471,6 +1471,45 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      get_circles: {
+        Args: { _limit?: number; _offset?: number }
+        Returns: {
+          id: string
+          joined: boolean
+          member_count: number
+          tags: string[]
+          title: string
+        }[]
+      }
+      get_community_comments: {
+        Args: { _post_id: string }
+        Returns: {
+          body: string
+          created_at: string
+          id: string
+          is_anonymous: boolean
+          is_mine: boolean
+          post_id: string
+        }[]
+      }
+      get_community_feed: {
+        Args: { _category?: string; _limit?: number }
+        Returns: {
+          body: string
+          category: string
+          comment_count: number
+          created_at: string
+          id: string
+          is_anonymous: boolean
+          is_mine: boolean
+          like_count: number
+          title: string
+        }[]
+      }
+      get_community_post_count: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       get_safety_patterns: {
         Args: {
           max_lat: number

@@ -56,7 +56,7 @@ type Post = {
   title: string;
   body: string;
   is_anonymous: boolean;
-  author_id: string;
+  is_mine: boolean;
   created_at: string;
   like_count: number;
   comment_count?: number;
@@ -65,7 +65,7 @@ type Post = {
 type Comment = {
   id: string;
   post_id: string;
-  author_id: string;
+  is_mine: boolean;
   body: string;
   is_anonymous: boolean;
   created_at: string;
@@ -132,19 +132,12 @@ function Community() {
 
   // Load posts
   const loadPosts = useCallback(async () => {
-    let q = supabase
-      .from("community_posts")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(60);
-
-    if (filter !== "all") {
-      q = q.eq("category", filter);
-    }
-
-    const { data } = await q;
+    const { data } = await supabase.rpc("get_community_feed", {
+      ...(filter !== "all" ? { _category: filter } : {}),
+      _limit: 60,
+    });
     if (data) {
-      setPosts(data as Post[]);
+      setPosts(data);
     }
   }, [filter]);
 
@@ -152,42 +145,25 @@ function Community() {
     loadPosts();
   }, [loadPosts]);
 
-  // Real-time listener for posts
+  // The live signal carries no post data, so it never reveals who wrote something
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const channel = supabase
-      .channel("community_posts_feed")
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "community_posts" },
-        (payload) => {
-          const p = payload.new as Post;
-          if (filter !== "all" && p.category !== filter) return;
-          setPosts((prev) => (prev.some((x) => x.id === p.id) ? prev : [p, ...prev]));
-          toast.message("New post in Safe Space", { description: p.title });
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "community_posts" },
-        (payload) => {
-          const p = payload.new as Post;
-          setPosts((prev) => prev.map((x) => (x.id === p.id ? p : x)));
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "DELETE", schema: "public", table: "community_posts" },
-        (payload) => {
-          const old = payload.old as { id: string };
-          setPosts((prev) => prev.filter((x) => x.id !== old.id));
-        }
-      )
-      .subscribe((status) => setLive(status === "SUBSCRIBED"));
+      .channel("community_feed", { config: { private: true } })
+      .on("broadcast", { event: "changed" }, () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => void loadPosts(), 300);
+      })
+      .subscribe((status) => {
+        setLive(status === "SUBSCRIBED");
+        if (status === "SUBSCRIBED") void loadPosts();
+      });
 
     return () => {
+      clearTimeout(timer);
       supabase.removeChannel(channel);
     };
-  }, [filter]);
+  }, [loadPosts]);
 
   // Submit new post
   async function submit(e: React.FormEvent) {
@@ -222,7 +198,7 @@ function Community() {
     if (data) {
       saveMyStoredId(MY_POST_IDS_KEY, data.id);
       setMyPostIds((prev) => new Set(prev).add(data.id));
-      setPosts((prev) => (prev.some((x) => x.id === data.id) ? prev : [data as Post, ...prev]));
+      setPosts((prev) => (prev.some((x) => x.id === data.id) ? prev : [{ ...data, is_mine: true }, ...prev]));
     }
 
     setTitle("");
@@ -301,7 +277,7 @@ function Community() {
 
   // Check if post belongs to current user
   function isAuthor(p: Post) {
-    return (currentUserId && p.author_id === currentUserId) || myPostIds.has(p.id);
+    return p.is_mine || myPostIds.has(p.id);
   }
 
   return (
@@ -671,14 +647,10 @@ function CommentsDrawer({
   // Load comments for this post
   const loadComments = useCallback(async () => {
     try {
-      const { data } = await supabase
-        .from("community_comments")
-        .select("*")
-        .eq("post_id", postId)
-        .order("created_at", { ascending: true });
+      const { data } = await supabase.rpc("get_community_comments", { _post_id: postId });
 
       if (data) {
-        setComments(data as Comment[]);
+        setComments(data);
       }
     } catch {
       // Ignore error
@@ -691,48 +663,12 @@ function CommentsDrawer({
     loadComments();
   }, [loadComments]);
 
-  // Realtime comments subscription
-  useEffect(() => {
-    const channel = supabase
-      .channel(`comments_post_${postId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "INSERT",
-          schema: "public",
-          table: "community_comments",
-          filter: `post_id=eq.${postId}`,
-        },
-        (payload) => {
-          const c = payload.new as Comment;
-          setComments((prev) => (prev.some((x) => x.id === c.id) ? prev : [...prev, c]));
-        }
-      )
-      .on(
-        "postgres_changes",
-        {
-          event: "DELETE",
-          schema: "public",
-          table: "community_comments",
-        },
-        (payload) => {
-          const old = payload.old as { id: string };
-          setComments((prev) => prev.filter((x) => x.id !== old.id));
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [postId]);
-
   // Visible comments: Filter so private comments are ONLY shown to post author or commenter
   const visibleComments = useMemo(() => {
     return comments.filter((c) => {
       const isPrivate = c.body.startsWith("[PRIVATE_TO_AUTHOR]");
       const isMyComment =
-        (currentUserId && c.author_id === currentUserId) || myCommentIds.has(c.id);
+        c.is_mine || myCommentIds.has(c.id);
 
       // If private to author: ONLY post author and commenter can see
       if (isPrivate) {
@@ -740,7 +676,7 @@ function CommentsDrawer({
       }
       return true;
     });
-  }, [comments, isPostAuthor, currentUserId, myCommentIds]);
+  }, [comments, isPostAuthor, myCommentIds]);
 
   const privateCount = comments.filter((c) => c.body.startsWith("[PRIVATE_TO_AUTHOR]")).length;
 
@@ -777,7 +713,7 @@ function CommentsDrawer({
       saveMyStoredId(MY_COMMENT_IDS_KEY, data.id);
       setMyCommentIds((prev) => new Set(prev).add(data.id));
       setComments((prev) =>
-        prev.some((x) => x.id === data.id) ? prev : [...prev, data as Comment]
+        prev.some((x) => x.id === data.id) ? prev : [...prev, { ...data, is_mine: true }]
       );
     }
 
@@ -839,7 +775,7 @@ function CommentsDrawer({
         <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
           {visibleComments.map((c) => {
             const isMyComment =
-              (currentUserId && c.author_id === currentUserId) || myCommentIds.has(c.id);
+              c.is_mine || myCommentIds.has(c.id);
             const isPrivate = c.body.startsWith("[PRIVATE_TO_AUTHOR]");
             const cleanBody = isPrivate ? c.body.replace("[PRIVATE_TO_AUTHOR]", "").trim() : c.body;
 
