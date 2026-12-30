@@ -58,7 +58,7 @@ import { SessionRequests } from "@/components/SessionRequests";
 import { useQueryClient } from "@tanstack/react-query";
 
 export const Route = createFileRoute("/_authenticated/mentorship")({
-  head: () => ({ meta: [{ title: "Mentorship & Female Professionals · HerSpace" }] }),
+  head: () => ({ meta: [{ title: "Mentorship & Services · HerSpace" }, { name: "description", content: "Connect with women professionals and manage your private session and service requests." }, { property: "og:title", content: "Mentorship & Services · HerSpace" }, { property: "og:description", content: "Connect with women professionals and manage your private session and service requests." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
   component: Mentorship,
 });
 

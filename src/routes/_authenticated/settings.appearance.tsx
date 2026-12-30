@@ -14,7 +14,7 @@ import { getAvatarSignedUrl, initials } from "@/lib/avatar";
 import { SessionRequests } from "@/components/SessionRequests";
 
 export const Route = createFileRoute("/_authenticated/settings/appearance")({
-  head: () => ({ meta: [{ title: "Theme & Appearance · HerSpace" }] }),
+  head: () => ({ meta: [{ title: "Your Profile & Appearance · HerSpace" }, { name: "description", content: "Personalize your HerSpace profile and view your sent and received session requests." }, { property: "og:title", content: "Your Profile & Appearance · HerSpace" }, { property: "og:description", content: "Personalize your HerSpace profile and view your sent and received session requests." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
   component: AppearancePage,
 });
 
