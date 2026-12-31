@@ -12,3 +12,9 @@ function open() { render(<QueryClientProvider client={new QueryClient()}><Sessio
 it('lets the receiver accept the saved request', async () => { open(); fireEvent.click(screen.getByRole('button', { name: 'Accept request' })); await waitFor(() => expect(mocks.update).toHaveBeenCalledWith({ status: 'accepted' })); });
 it('lets the receiver decline the saved request', async () => { open(); fireEvent.click(screen.getByRole('button', { name: 'Decline request' })); await waitFor(() => expect(mocks.update).toHaveBeenCalledWith({ status: 'declined' })); });
 it('lets the sender remove a mistaken request only after confirmation', async () => { open(); fireEvent.click(screen.getByRole('button', { name: 'My requests' })); expect(screen.queryByRole('button', { name: 'Accept request' })).toBeNull(); fireEvent.click(screen.getByRole('button', { name: 'Delete request' })); expect(mocks.remove).not.toHaveBeenCalled(); fireEvent.click(screen.getByRole('button', { name: 'Remove request' })); await waitFor(() => expect(mocks.remove).toHaveBeenCalledOnce()); });
+it('opens saved sent requests directly on the profile', () => {
+  render(<QueryClientProvider client={new QueryClient()}><SessionRequests initialDirection="sent" /></QueryClientProvider>);
+  expect(mocks.query).toHaveBeenCalledWith('sent', 0);
+  expect(screen.getByRole('button', { name: 'Delete request' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Accept request' })).toBeNull();
+});

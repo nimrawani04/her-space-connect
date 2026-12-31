@@ -12,13 +12,13 @@ import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, A
 
 export function RequestNotification() {
   const { data: count = 0 } = usePendingRequestCount();
-  return <Link to="/mentorship" aria-label={`Session requests${count ? `: ${count} pending` : ''}`} className="relative inline-flex items-center gap-1 rounded-full p-2 text-primary hover:bg-secondary">
+  return <Link to="/mentorship" hash="session-requests" aria-label={`Session requests${count ? `: ${count} pending` : ''}`} className="relative inline-flex items-center gap-1 rounded-full p-2 text-primary hover:bg-secondary">
     <Bell className="h-5 w-5" />{count > 0 && <span className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground">{count}</span>}
   </Link>;
 }
 
-export function SessionRequests() {
-  const [direction, setDirection] = useState<'received' | 'sent'>('received');
+export function SessionRequests({ initialDirection = 'received' }: { initialDirection?: 'received' | 'sent' }) {
+  const [direction, setDirection] = useState<'received' | 'sent'>(initialDirection);
   const [page, setPage] = useState(0);
   const [removeId, setRemoveId] = useState<string | null>(null);
   const requests = useSessionRequests(direction, page);

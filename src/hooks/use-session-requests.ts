@@ -12,15 +12,7 @@ export function useRequestIdentity() {
 
 export function useSessionRequests(direction: 'received' | 'sent', page = 0) {
   const { data: uid } = useRequestIdentity();
-  const qc = useQueryClient();
-  useEffect(() => {
-    if (!uid) return;
-    const channel = supabase.channel(`requests-${direction}-${uid}-${Math.random().toString(36).slice(2)}`)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'session_requests', filter: `${direction === 'received' ? 'provider_id' : 'requester_id'}=eq.${uid}` }, () => { qc.invalidateQueries({ queryKey: ['session-requests'] }); })
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'session_requests', filter: `${direction === 'received' ? 'provider_id' : 'requester_id'}=eq.${uid}` }, () => { qc.invalidateQueries({ queryKey: ['session-requests'] }); })
-      .subscribe(() => { qc.invalidateQueries({ queryKey: ['session-requests'] }); });
-    return () => { void supabase.removeChannel(channel); };
-  }, [direction, uid, qc]);
+  useRequestUpdates(uid, direction);
   return useQuery({
     queryKey: ['session-requests', direction, uid, page], enabled: Boolean(uid), refetchInterval: 15_000,
     queryFn: async () => {
@@ -34,8 +26,21 @@ export function useSessionRequests(direction: 'received' | 'sent', page = 0) {
   });
 }
 
+function useRequestUpdates(uid: string | null | undefined, direction: 'received' | 'sent') {
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (!uid) return;
+    const channel = supabase.channel(`requests-${direction}-${uid}-${Math.random().toString(36).slice(2)}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'session_requests', filter: `${direction === 'received' ? 'provider_id' : 'requester_id'}=eq.${uid}` }, () => { qc.invalidateQueries({ queryKey: ['session-requests'] }); })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'session_requests', filter: `${direction === 'received' ? 'provider_id' : 'requester_id'}=eq.${uid}` }, () => { qc.invalidateQueries({ queryKey: ['session-requests'] }); })
+      .subscribe(() => { qc.invalidateQueries({ queryKey: ['session-requests'] }); });
+    return () => { void supabase.removeChannel(channel); };
+  }, [direction, uid, qc]);
+}
+
 export function usePendingRequestCount() {
   const { data: uid } = useRequestIdentity();
+  useRequestUpdates(uid, 'received');
   return useQuery({ queryKey: ['session-requests', 'pending-count', uid], enabled: Boolean(uid), refetchInterval: 15_000,
     queryFn: async () => {
       const { count, error } = await supabase.from('session_requests').select('id', { count: 'exact', head: true }).eq('provider_id', uid!).eq('status', 'pending');

@@ -121,6 +121,8 @@ function AppearancePage() {
         </div>
       </header>
 
+      <SessionRequests initialDirection="sent" />
+
       <div className="grid lg:grid-cols-3 gap-6">
         {/* Profile + avatar */}
         <Card className="lg:col-span-1">
@@ -310,7 +312,6 @@ function AppearancePage() {
         </Card>
       </div>
 
-      <SessionRequests />
     </div>
   );
 }
