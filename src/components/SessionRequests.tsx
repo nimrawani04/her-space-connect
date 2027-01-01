@@ -45,7 +45,7 @@ export function SessionRequests({ initialDirection = 'received' }: { initialDire
       {!requests.isLoading && !requests.isError && rows.length === 0 && <p className="text-sm text-muted-foreground">{direction === 'received' ? 'No received requests yet. Requests for your listings will appear here.' : 'You have no saved requests. Send one from a listing in Mentorship.'}</p>}
       {rows.map(r => <article key={r.id} className="rounded-2xl border border-border p-4 space-y-3">
         <div className="flex flex-wrap justify-between gap-2"><div className="min-w-0"><h3 className="font-semibold break-words">{r.listing_headline}</h3>
-          <p className="text-sm text-muted-foreground">{direction === 'received' ? `From ${r.requester?.display_name || 'HerSpace member'}` : `To ${r.provider?.display_name || 'HerSpace member'}`} · {new Date(r.created_at).toLocaleDateString()}</p></div><Badge variant="secondary">{r.status}</Badge></div>
+          <p className="text-sm text-muted-foreground">{direction === 'received' ? 'From' : 'To'} {r.other_name || 'HerSpace member'} · {new Date(r.created_at).toLocaleDateString()}</p></div><Badge variant="secondary">{r.status}</Badge></div>
         <p className="text-sm whitespace-pre-wrap break-words">{r.message}</p>
         <div className="flex flex-wrap gap-2">
           {direction === 'received' && r.status === 'pending' && <><Button size="sm" disabled={change.isPending} onClick={() => change.mutate({ id: r.id, status: 'accepted' })}>Accept request</Button><Button size="sm" variant="outline" disabled={change.isPending} onClick={() => change.mutate({ id: r.id, status: 'declined' })}>Decline request</Button></>}

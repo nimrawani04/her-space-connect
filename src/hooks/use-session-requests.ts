@@ -17,11 +17,22 @@ export function useSessionRequests(direction: 'received' | 'sent', page = 0) {
     queryKey: ['session-requests', direction, uid, page], enabled: Boolean(uid), refetchInterval: 15_000,
     queryFn: async () => {
       const { data, count, error } = await supabase.from('session_requests')
-        .select('*, requester:profiles!session_requests_requester_id_fkey(display_name), provider:profiles!session_requests_provider_id_fkey(display_name)', { count: 'exact' })
+        .select('*', { count: 'exact' })
         .eq(direction === 'received' ? 'provider_id' : 'requester_id', uid!)
         .order('created_at', { ascending: false }).order('id', { ascending: false }).range(page * 10, page * 10 + 9);
       if (error) throw error;
-      return { rows: data ?? [], count: count ?? 0 };
+      const rows = data ?? [];
+      // Names are looked up separately: not every deployment's database links requests to profiles,
+      // and a missing name must never hide the request itself.
+      const ids = [...new Set(rows.map(r => (direction === 'received' ? r.requester_id : r.provider_id)))];
+      const { data: people } = ids.length
+        ? await supabase.from('profiles').select('id, display_name').in('id', ids)
+        : { data: [] };
+      const names = new Map((people ?? []).map(p => [p.id, p.display_name]));
+      return {
+        rows: rows.map(r => ({ ...r, other_name: names.get(direction === 'received' ? r.requester_id : r.provider_id) ?? null })),
+        count: count ?? 0,
+      };
     },
   });
 }

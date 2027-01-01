@@ -12,4 +12,9 @@ describe('session requests', () => {
  it('rejects self requests', async () => { await expect(sendSessionRequest({ ...input, provider_id: requester })).rejects.toThrow('own service'); expect(mock.from).not.toHaveBeenCalled(); });
  it('requires a signed-in account', async () => { mock.getUser.mockResolvedValue({ data: { user: null }, error: null }); await expect(sendSessionRequest(input)).rejects.toThrow('Sign in'); expect(mock.from).not.toHaveBeenCalled(); });
  it('rejects an empty message before saving', async () => { await expect(sendSessionRequest({ ...input, message: '  ' })).rejects.toThrow(); expect(mock.from).not.toHaveBeenCalled(); });
+ it('still saves the request where the database has no listing columns', async () => {
+  mock.single.mockResolvedValueOnce({ data: null, error: { code: 'PGRST204', message: "Could not find the 'listing_id' column" } });
+  expect(await sendSessionRequest(input)).toEqual({ id: 'saved-id' });
+  expect(mock.insert).toHaveBeenLastCalledWith({ provider_id: input.provider_id, listing_headline: input.listing_headline, message: input.message, requester_id: requester });
+ });
 });
