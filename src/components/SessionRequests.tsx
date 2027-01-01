@@ -1,7 +1,7 @@
-import { useState } from 'react';
-import { Link } from '@tanstack/react-router';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Bell, Trash2 } from 'lucide-react';
+import { Bell, BellRing, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { usePendingRequestCount, useSessionRequests } from '@/hooks/use-session-requests';
@@ -10,8 +10,48 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from '@/components/ui/alert-dialog';
 
+function showBrowserNotification(title: string, body: string, onClick?: () => void) {
+  if (typeof window === 'undefined' || !('Notification' in window)) return;
+  if (Notification.permission !== 'granted') return;
+  try {
+    const n = new Notification(title, { body });
+    if (onClick) {
+      n.onclick = () => {
+        window.focus();
+        onClick();
+        n.close();
+      };
+    }
+  } catch {
+    // Some browsers disallow Notification constructor in certain contexts.
+  }
+}
+
 export function RequestNotification() {
-  const { data: count = 0 } = usePendingRequestCount();
+  const { data: count = 0, isSuccess } = usePendingRequestCount();
+  const navigate = useNavigate();
+  const prevCountRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!isSuccess) return;
+    if (prevCountRef.current !== null && count > prevCountRef.current) {
+      const diff = count - prevCountRef.current;
+      const body =
+        diff === 1
+          ? 'Someone sent you a new session request on Mentorship.'
+          : `You have ${diff} new session requests on Mentorship.`;
+      const openInbox = () => {
+        void navigate({ to: '/mentorship', hash: 'session-requests' });
+      };
+      toast('New session request', {
+        description: body,
+        action: { label: 'View', onClick: openInbox },
+      });
+      showBrowserNotification('New HerSpace session request', body, openInbox);
+    }
+    prevCountRef.current = count;
+  }, [count, isSuccess, navigate]);
+
   return <Link to="/mentorship" hash="session-requests" aria-label={`Session requests${count ? `: ${count} pending` : ''}`} className="relative inline-flex items-center gap-1 rounded-full p-2 text-primary hover:bg-secondary">
     <Bell className="h-5 w-5" />{count > 0 && <span className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground">{count}</span>}
   </Link>;
@@ -21,8 +61,23 @@ export function SessionRequests({ initialDirection = 'received' }: { initialDire
   const [direction, setDirection] = useState<'received' | 'sent'>(initialDirection);
   const [page, setPage] = useState(0);
   const [removeId, setRemoveId] = useState<string | null>(null);
+  const [notifPermission, setNotifPermission] = useState<NotificationPermission | 'unsupported'>(() =>
+    typeof window === 'undefined' || !('Notification' in window) ? 'unsupported' : Notification.permission,
+  );
   const requests = useSessionRequests(direction, page);
+  const { data: pendingCount = 0 } = usePendingRequestCount();
   const qc = useQueryClient();
+
+  async function enableBrowserNotifications() {
+    if (notifPermission === 'unsupported' || typeof window === 'undefined' || !('Notification' in window)) return;
+    const next = await Notification.requestPermission();
+    setNotifPermission(next);
+    if (next === 'granted') {
+      toast.success('Browser alerts enabled for new session requests.');
+      showBrowserNotification('HerSpace alerts enabled', "We'll notify you when someone requests your service.");
+    }
+  }
+
   const change = useMutation({ mutationFn: async ({ id, status }: { id: string; status?: 'accepted' | 'declined' }) => {
     const result = status
       ? await supabase.from('session_requests').update({ status }).eq('id', id).select('id').single()
@@ -32,10 +87,22 @@ export function SessionRequests({ initialDirection = 'received' }: { initialDire
     onError: () => toast.error('Could not update this request. Please try again.') });
   const rows = requests.data?.rows ?? [];
   return <Card id="session-requests" className="rounded-3xl">
-    <CardHeader><CardTitle className="font-serif text-2xl">Your session &amp; service requests</CardTitle>
-      <p className="text-sm text-muted-foreground">Private between you and the other woman. No payment or booking is made by sending a request.</p>
+    <CardHeader><div className="flex flex-wrap items-start justify-between gap-2"><div><CardTitle className="font-serif text-2xl">Your session &amp; service requests</CardTitle>
+      <p className="text-sm text-muted-foreground">Private between you and the other woman. No payment or booking is made by sending a request.</p></div>
+      {notifPermission === 'default' && (
+        <Button type="button" size="sm" variant="outline" className="rounded-full gap-1.5 text-xs" onClick={enableBrowserNotifications}>
+          <BellRing className="h-3.5 w-3.5" /> Enable alerts
+        </Button>
+      )}</div>
       <div className="flex flex-wrap gap-2 pt-2">
-        <Button variant={direction === 'received' ? 'default' : 'outline'} onClick={() => { setDirection('received'); setPage(0); }}>Received requests</Button>
+        <Button variant={direction === 'received' ? 'default' : 'outline'} onClick={() => { setDirection('received'); setPage(0); }}>
+          Received requests
+          {pendingCount > 0 && (
+            <span className="ml-2 rounded-full bg-primary-foreground/20 px-1.5 py-0.5 text-[11px] font-semibold leading-none">
+              {pendingCount}
+            </span>
+          )}
+        </Button>
         <Button variant={direction === 'sent' ? 'default' : 'outline'} onClick={() => { setDirection('sent'); setPage(0); }}>My requests</Button>
       </div>
     </CardHeader>

@@ -31,6 +31,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { getAvatarSignedUrl, initials } from "@/lib/avatar";
 import { authLog, performSignOut, resolveGuardUser } from "@/lib/auth-redirect";
 import { RequestNotification } from "@/components/SessionRequests";
+import { usePendingRequestCount } from "@/hooks/use-session-requests";
 import { HerSpaceLogo } from "@/components/brand/HerSpaceLogo";
 
 export const Route = createFileRoute("/_authenticated")({
@@ -252,6 +253,7 @@ function AuthedShell() {
   const { profile: pregnancyProfile } = usePregnancyProfile();
   const isPregnant = pregnancyProfile?.stage === "pregnant" || lifeStages.pregnancy;
   const { accent, animation } = useTheme();
+  const { data: pendingRequests = 0 } = usePendingRequestCount();
 
   const visibleNav = useMemo(() => {
     return nav.filter((item) => {
@@ -355,21 +357,40 @@ function AuthedShell() {
                 <SidebarMenu className="gap-1">
                   {visibleNav.map((item) => {
                     const isActive = pathname === item.to || (item.to !== "/dashboard" && pathname.startsWith(item.to + "/"));
+                    const showRequestBadge = item.key === "mentorship" && pendingRequests > 0;
                     return (
                       <SidebarMenuItem key={item.key}>
                         <SidebarMenuButton
                           asChild
                           isActive={isActive}
-                          tooltip={item.label}
+                          tooltip={showRequestBadge ? `${item.label} (${pendingRequests} pending)` : item.label}
                           className="!rounded-2xl transition-all duration-200 hover:!bg-primary/10 hover:!text-primary data-[active=true]:!bg-primary data-[active=true]:!text-primary-foreground data-[active=true]:shadow-sm data-[active=true]:shadow-primary/25 font-sans"
                         >
                           <Link
                             to={item.to}
                             search={"search" in item ? (item as any).search : undefined}
-                            className="flex items-center gap-3 px-3 py-2"
+                            className="relative flex items-center gap-3 px-3 py-2"
                           >
                             <item.icon className={`h-4 w-4 shrink-0 transition-transform duration-200 ${isActive ? "scale-105" : "text-muted-foreground"}`} />
-                            <span className="text-[13px] font-medium tracking-wide">{item.label}</span>
+                            <span className="text-[13px] font-medium tracking-wide flex-1 truncate">{item.label}</span>
+                            {showRequestBadge && (
+                              <>
+                                <span
+                                  aria-label={`${pendingRequests} pending request${pendingRequests === 1 ? "" : "s"}`}
+                                  className={`ml-auto inline-flex min-w-5 h-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold group-data-[collapsible=icon]:hidden ${
+                                    isActive
+                                      ? "bg-primary-foreground text-primary"
+                                      : "bg-primary text-primary-foreground"
+                                  }`}
+                                >
+                                  {pendingRequests}
+                                </span>
+                                <span
+                                  aria-hidden="true"
+                                  className="hidden group-data-[collapsible=icon]:block absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-primary ring-2 ring-sidebar"
+                                />
+                              </>
+                            )}
                           </Link>
                         </SidebarMenuButton>
                       </SidebarMenuItem>
